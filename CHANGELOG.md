@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.20] - 2026-06-14
+
+### Fixed
+
+- **Run badge no longer degrades to `custom/unknown` on resumed wakes.** Hermes only records `sessions.model` on a *fresh* session — a resumed session is stored with an empty `model` while `billing_provider` stays populated, so the post-0.1.17 surfacing produced a model-less `custom/unknown` badge on every heartbeat after the first. The resolved model/provider are now carried forward through `sessionParams` (the `sessionCodec` round-trips `model`/`provider` alongside `sessionId`), and `execute()` falls back to the prior wake's values when the export reports an empty model. The real model (e.g. `custom/glm-5.1`) now persists across an entire resume chain, with no extra `hermes sessions export` calls.
+
 ## [0.1.19] - 2026-06-14
 
 ### Removed

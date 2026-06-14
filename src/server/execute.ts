@@ -604,9 +604,13 @@ export async function execute(
   // Hermes auto-denies every shell call after a prompt timeout.
   args.push("--yolo");
 
-  const prevSessionId = cfgString(
-    (ctx.runtime?.sessionParams as Record<string, unknown> | null)?.sessionId,
-  );
+  const prevParams =
+    (ctx.runtime?.sessionParams as Record<string, unknown> | null) ?? null;
+  const prevSessionId = cfgString(prevParams?.sessionId);
+  // Model/provider resolved on a prior wake. Hermes leaves sessions.model empty
+  // on resumed sessions, so these carry the real values across a resume chain.
+  const prevModel = cfgString(prevParams?.model);
+  const prevProvider = cfgString(prevParams?.provider);
   if (prevSessionId && shouldResumeSession(config, true)) {
     args.push("--resume", prevSessionId);
   } else if (persistSession && prevSessionId && !cfgString(config.sessionResume)) {
@@ -773,6 +777,12 @@ export async function execute(
     executionResult.costUsd = parsed.costUsd;
   }
 
+  // Plugin doesn't pick model/provider — surface what Hermes actually used so
+  // the Run badge isn't "unknown/unknown". Seed from the prior wake so a resumed
+  // session (which Hermes records with an empty `model`) keeps the real value.
+  let resolvedModel = prevModel;
+  let resolvedProvider = prevProvider;
+
   // Quiet mode omits token counts, so read the authoritative usage/cost from
   // the persisted session and overwrite parseHermesOutput's guess.
   if (sessionId) {
@@ -784,14 +794,10 @@ export async function execute(
       if (sessionMetrics?.costUsd != null) {
         executionResult.costUsd = sessionMetrics.costUsd;
       }
-      // Plugin doesn't pick model/provider — surface what Hermes actually used
-      // so the Run page badge isn't "unknown/unknown".
-      if (sessionMetrics?.model) {
-        executionResult.model = sessionMetrics.model;
-      }
-      if (sessionMetrics?.provider) {
-        executionResult.provider = sessionMetrics.provider;
-      }
+      // Fresh sessions report the model/provider; resumed ones don't — keep the
+      // carried-over value in that case.
+      if (sessionMetrics?.model) resolvedModel = sessionMetrics.model;
+      if (sessionMetrics?.provider) resolvedProvider = sessionMetrics.provider;
       // Recover the final answer from the session when Hermes printed nothing
       // to stdout. Hermes' quiet mode (`-q … -Q`) does NOT reliably echo the
       // agent's last message — depending on the agent's execution path the
@@ -810,6 +816,9 @@ export async function execute(
     }
   }
 
+  if (resolvedModel) executionResult.model = resolvedModel;
+  if (resolvedProvider) executionResult.provider = resolvedProvider;
+
   if (parsed.response) {
     executionResult.summary = parsed.response.slice(0, 2000);
   }
@@ -822,7 +831,12 @@ export async function execute(
   };
 
   if (persistSession && sessionId) {
-    executionResult.sessionParams = { sessionId };
+    const sessionParams: Record<string, unknown> = { sessionId };
+    // Carry model/provider forward so the next (resumed) wake can still badge
+    // the real model even though Hermes won't report it on the resumed session.
+    if (resolvedModel) sessionParams.model = resolvedModel;
+    if (resolvedProvider) sessionParams.provider = resolvedProvider;
+    executionResult.sessionParams = sessionParams;
     executionResult.sessionDisplayId = sessionId.slice(0, 16);
   }
 
