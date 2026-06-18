@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.21] - 2026-06-18
+
+### Fixed
+
+- **Long silent syntheses no longer get killed mid-run (`stranded_assigned_issue` / `adapter_failed`).** When Hermes spends minutes composing a final answer with no tool calls it emits no stdout, so the adapter forwarded nothing and Paperclip's run heartbeat (`lastHeartbeatAt`) went stale. Paperclip then spawned a duplicate run that stole the issue's checkout lock, and the original run's write-back failed `409` (sameRunLock) then `401` — surfacing as `adapter_failed` + a `stranded_assigned_issue` recovery. `execute()` now runs a keepalive `setInterval` that emits a benign `[hermes] working…` line whenever Hermes has been quiet for >25s; any real Hermes output resets the timer, so it only fills genuine gaps, and the interval is cleared when the child settles. Lets an agent synthesize for minutes without being reclaimed.
+
 ## [0.1.20] - 2026-06-14
 
 ### Fixed
