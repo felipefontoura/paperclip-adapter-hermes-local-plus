@@ -697,7 +697,9 @@ export async function execute(
   // status to stderr, which Paperclip would render as errors. Split each
   // stderr chunk line-by-line, drop the session_id meta, and reclassify the
   // rest to stdout when only benign lines remain.
+  let lastHermesEmit = Date.now();
   const wrappedOnLog = async (stream: "stdout" | "stderr", chunk: string) => {
+    lastHermesEmit = Date.now();
     if (stream !== "stderr") {
       return ctx.onLog(stream, chunk);
     }
@@ -734,13 +736,24 @@ export async function execute(
     return ctx.onLog(stream, reduced);
   };
 
+  // Keepalive: a long silent synthesis emits no stdout, so Paperclip's run
+  // heartbeat (lastHeartbeatAt) goes stale → a duplicate run spawns and steals
+  // the checkout lock → the real run's write-back 409s (stranded_assigned_issue).
+  // Emit a benign log line whenever Hermes has been quiet > 25s; any real Hermes
+  // output resets lastHermesEmit via wrappedOnLog so this only fills true gaps.
+  const keepAlive = setInterval(() => {
+    if (Date.now() - lastHermesEmit >= 25_000) {
+      lastHermesEmit = Date.now();
+      void ctx.onLog("stdout", "[hermes] working…\n");
+    }
+  }, 10_000);
   const result = await runChildProcess(ctx.runId, hermesCmd, args, {
     cwd,
     env,
     timeoutSec,
     graceSec,
     onLog: wrappedOnLog,
-  });
+  }).finally(() => clearInterval(keepAlive));
 
   // ── Parse output ───────────────────────────────────────────────────────
   const parsed = parseHermesOutput(result.stdout || "", result.stderr || "");
