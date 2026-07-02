@@ -34,7 +34,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@paperclipai/adapter-utils": "^2026.325.0"
+    "@paperclipai/adapter-utils": "^2026.626.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
